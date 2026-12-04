@@ -9,7 +9,9 @@ class Table:
     def __init__(self):
         self.items = {}
         self.meta = SimpleNamespace(client=SimpleNamespace(exceptions=SimpleNamespace(ConditionalCheckFailedException=Duplicate)))
-    def put_item(self, Item, ConditionExpression):
+    def put_item(self, Item, ConditionExpression, ExpressionAttributeNames):
+        assert ConditionExpression == 'attribute_not_exists(#ref)'
+        assert ExpressionAttributeNames == {'#ref': 'reference'}
         if Item["reference"] in self.items:
             raise Duplicate()
         self.items[Item["reference"]] = Item
