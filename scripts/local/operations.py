@@ -2,6 +2,7 @@
 import json
 import uuid
 import time
+from threading import Lock
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -9,6 +10,7 @@ from urllib.parse import urlsplit
 from scripts.local.setup import client
 from scripts.local.diagnostics import diagnostic, inspect_order, action
 
+WRITE_LOCK = Lock()
 BUCKET = "banking-orders-raw"
 def submit(failure=False, color="mixed", invalid=False):
     trace = uuid.uuid4().hex
@@ -79,12 +81,14 @@ class Handler(BaseHTTPRequestHandler):
             if urlsplit(self.path).path == "/actions":
                 if self.headers.get("Content-Type") != "application/json":
                     return self.reply({"error":"JSON required"},415)
-                return self.reply(action(data))
+                with WRITE_LOCK:
+                    return self.reply(action(data))
             count = int(data["count"])
             if not 1 <= count <= 1000:
                 raise ValueError("count must be 1..1000")
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                traces = list(pool.map(lambda _:submit(data.get("simulateFailure") is True, data.get("color","mixed"), data.get("invalid") is True), range(count)))
+            with WRITE_LOCK:
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    traces = list(pool.map(lambda _:submit(data.get("simulateFailure") is True, data.get("color","mixed"), data.get("invalid") is True), range(count)))
             self.reply({"accepted":len(traces),"sampleTraceIds":traces[:5],"traceIds":traces},202)
         except Exception as exc:
             self.reply({"error":str(exc)},500)
