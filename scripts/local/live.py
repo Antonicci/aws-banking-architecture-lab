@@ -35,6 +35,10 @@ def snapshot():
                         orders[key]={"state":state,"timestamp":event["timestamp"],"attempt":d.get("attempt")}
         except logs.exceptions.ResourceNotFoundException:
             pass
+    from scripts.local.container_status import events
+    for d in events():
+        if d["traceId"] in orders:
+            timeline.append(d)
     db=client("dynamodb")
     keys=list(orders)
     if keys:
