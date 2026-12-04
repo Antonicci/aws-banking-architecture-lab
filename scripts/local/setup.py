@@ -16,9 +16,11 @@ def main():
     sqs, db, iam, lam = [client(s) for s in ("sqs", "dynamodb", "iam", "lambda")]
     dlq = sqs.create_queue(QueueName="banking-dlq")["QueueUrl"]
     arn = sqs.get_queue_attributes(QueueUrl=dlq, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
-    queue = sqs.create_queue(QueueName="banking-transactions", Attributes={
-        "VisibilityTimeout": "60", "RedrivePolicy": json.dumps({"deadLetterTargetArn": arn, "maxReceiveCount": 3})
-    })["QueueUrl"]
+    try:
+        queue = sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"]
+    except sqs.exceptions.QueueDoesNotExist:
+        queue = sqs.create_queue(QueueName="banking-transactions", Attributes={"VisibilityTimeout":"60"})["QueueUrl"]
+    sqs.set_queue_attributes(QueueUrl=queue, Attributes={"RedrivePolicy":json.dumps({"deadLetterTargetArn":arn,"maxReceiveCount":3})})
     source = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
     sns = client("sns")
     topic = sns.create_topic(Name="banking-ingestion")["TopicArn"]
