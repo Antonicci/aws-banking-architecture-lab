@@ -16,8 +16,8 @@ def submit(failure=False, color="mixed", invalid=False):
     order.update(color=("blue" if int(trace[-1],16)%2==0 else "purple") if color=="mixed" else color, customerName="Synthetic Customer", email="test@example.invalid", customerId="TEST-"+trace[:8])
     raw = b'{"broken":' if invalid else json.dumps(order).encode()
     client("s3").put_object(Bucket=BUCKET, Key=f"raw/{trace}.json", Body=raw, ContentType="application/json")
-    sqs = client("sqs")
-    sqs.send_message(QueueUrl=sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"], MessageBody=json.dumps({"reference":trace,"traceId":trace,"fileVersion":2,"simulateFailure":failure}))
+    sns = client("sns")
+    sns.publish(TopicArn="arn:aws:sns:us-east-1:000000000000:banking-ingestion", Message=json.dumps({"reference":trace,"traceId":trace,"fileVersion":2,"simulateFailure":failure}))
     print(json.dumps({"event":"order.accepted","traceId":trace,"timestamp":time.time()}), flush=True)
     return trace
 
