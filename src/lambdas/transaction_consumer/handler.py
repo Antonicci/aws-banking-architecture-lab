@@ -1,19 +1,25 @@
 import json
 import os
 import re
+import time
 
 def process(record, table):
     data = json.loads(record["body"])
     key = data["reference"]
+    trace = data.get("traceId", key)
+    started = time.monotonic()
+    print(json.dumps({"event":"validation.started","traceId":trace,"reference":key}), flush=True)
     if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
         raise ValueError("invalid reference")
     if data.get("simulateFailure"):
         raise RuntimeError("synthetic failure")
     try:
-        table.put_item(Item={"reference": key, "status": "COMPLETED"},
+        table.put_item(Item={"reference": key, "status": "COMPLETED", "traceId": trace},
                        ConditionExpression="attribute_not_exists(reference)")
     except table.meta.client.exceptions.ConditionalCheckFailedException:
-        pass
+        print(json.dumps({"event":"order.duplicate","traceId":trace}), flush=True)
+        return
+    print(json.dumps({"event":"order.completed","traceId":trace,"durationMs":round((time.monotonic()-started)*1000,2)}), flush=True)
 
 def handle_batch(event, table):
     failures = []
