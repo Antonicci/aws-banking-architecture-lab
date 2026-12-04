@@ -10,12 +10,14 @@ from scripts.local.setup import client
 from scripts.local.diagnostics import diagnostic, inspect_order, action
 
 BUCKET = "banking-orders-raw"
-def submit(failure=False):
+def submit(failure=False, color="mixed", invalid=False):
     trace = uuid.uuid4().hex
     order = {"reference": trace, "traceId": trace, "amount": "150.00", "createdAt": time.time(), "simulateFailure": failure}
-    client("s3").put_object(Bucket=BUCKET, Key=f"orders/{trace}.json", Body=json.dumps(order).encode(), ContentType="application/json")
+    order.update(color=("blue" if int(trace[-1],16)%2==0 else "purple") if color=="mixed" else color, customerName="Synthetic Customer", email="test@example.invalid", customerId="TEST-"+trace[:8])
+    raw = b'{"broken":' if invalid else json.dumps(order).encode()
+    client("s3").put_object(Bucket=BUCKET, Key=f"raw/{trace}.json", Body=raw, ContentType="application/json")
     sqs = client("sqs")
-    sqs.send_message(QueueUrl=sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"], MessageBody=json.dumps(order))
+    sqs.send_message(QueueUrl=sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"], MessageBody=json.dumps({"reference":trace,"traceId":trace,"fileVersion":2,"simulateFailure":failure}))
     print(json.dumps({"event":"order.accepted","traceId":trace,"timestamp":time.time()}), flush=True)
     return trace
 
@@ -29,8 +31,12 @@ def metrics():
     count = 0
     for page in db.get_paginator("scan").paginate(TableName="banking-transactions", Select="COUNT"):
         count += page["Count"]
-    files = sum(p.get("KeyCount",0) for p in client("s3").get_paginator("list_objects_v2").paginate(Bucket=BUCKET))
-    return {"queues":queues,"completed":count,"files":files}
+    colors = {}
+    for color in ("blue","purple"):
+        colors[color] = sum(p["Count"] for p in db.get_paginator("scan").paginate(TableName="banking-"+color, Select="COUNT"))
+    def objects(prefix):
+        return sum(p.get("KeyCount",0) for p in client("s3").get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=prefix))
+    return {"queues":queues,"completed":count+sum(colors.values()),"files":objects("orders/")+objects("raw/"),"colors":colors,"quarantine":objects("quarantine/"),"processed":objects("processed/")}
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, data, status=200):
@@ -78,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 1 <= count <= 1000:
                 raise ValueError("count must be 1..1000")
             with ThreadPoolExecutor(max_workers=8) as pool:
-                traces = list(pool.map(lambda _:submit(data.get("simulateFailure") is True), range(count)))
+                traces = list(pool.map(lambda _:submit(data.get("simulateFailure") is True, data.get("color","mixed"), data.get("invalid") is True), range(count)))
             self.reply({"accepted":len(traces),"sampleTraceIds":traces[:5],"traceIds":traces},202)
         except Exception as exc:
             self.reply({"error":str(exc)},500)
