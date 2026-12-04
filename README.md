@@ -241,3 +241,15 @@ flowchart LR
 ```
 
 See [scaling decisions](docs/architecture/scaling.md) and [illustrative ASL workflow](workflows/transaction-workflow.asl.json). ECS scaling is a mathematical model only; the workflow uses Pass states and is not integrated. Stop the local environment with docker compose down.
+
+## File-based order processing and Operations Center
+
+The interview-inspired target architecture and current implementation boundaries are documented in [order processing](docs/architecture/order-processing.md).
+
+With LocalStack running and local setup completed, run:
+
+```powershell
+python -m scripts.local.operations
+````
+
+Open http://127.0.0.1:18081. Generate 1, 100 or 1000 synthetic orders. Each order writes a JSON object to S3 and explicitly sends an SQS message. Dashboard counters query the emulator. Structured ingestion and consumer logs share traceId; this is correlation, not full distributed tracing. The current batch API is a local adapter, not deployed API Gateway. The target hybrid architecture, S3 event notifications, integrated Step Functions and Fargate are not implemented yet. Local integration testing is pending.
