@@ -11,6 +11,7 @@ def snapshot():
     objects.sort(key=lambda o:o["LastModified"], reverse=True)
     orders = {o["Key"].split("/")[-1].removesuffix(".json"):{"state":"unknown"} for o in objects[:60]}
     timeline = []
+    batches = {}
     logs = client("logs")
     try:
         for page in logs.get_paginator("filter_log_events").paginate(logGroupName="/aws/lambda/banking-consumer",startTime=int((time.time()-3600)*1000)):
@@ -21,6 +22,9 @@ def snapshot():
                     continue
                 if not isinstance(d, dict):
                     continue
+                if d.get("event") in ("batch.started","batch.finished") and d.get("invocationId"):
+                    batch=batches.setdefault(d["invocationId"],{"id":d["invocationId"],"size":d["size"],"traceIds":d["traceIds"]})
+                    batch["start" if d["event"]=="batch.started" else "end"]=d["atMs"]
                 key=d.get("traceId")
                 if key not in orders:
                     continue
@@ -47,4 +51,6 @@ def snapshot():
                 key=obj["Key"].split("/")[-1].removesuffix(".json")
                 if key in orders: orders[key]["state"]="quarantine"
     from scripts.local.operations import metrics
-    return {"orders":[{"id":k,**v} for k,v in orders.items()],"metrics":metrics(),"events":sorted(timeline,key=lambda e:e["timestamp"])[-300:],"note":"Unknown means file exists but individual queue membership is not observed. Error is last logged failure, not proof of DLQ membership."}
+    mappings=client("lambda").list_event_source_mappings(FunctionName="banking-consumer")["EventSourceMappings"]
+    mapping=mappings[0] if mappings else {}
+    return {"scaling":{"batchSize":mapping.get("BatchSize"),"maximumConcurrency":mapping.get("ScalingConfig",{}).get("MaximumConcurrency"),"batches":sorted((v for v in batches.values() if "start" in v),key=lambda v:v["start"])[-120:]},"orders":[{"id":k,**v} for k,v in orders.items()],"metrics":metrics(),"events":sorted(timeline,key=lambda e:e["timestamp"])[-300:],"note":"Unknown means file exists but individual queue membership is not observed. Error is last logged failure, not proof of DLQ membership."}
