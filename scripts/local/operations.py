@@ -40,6 +40,44 @@ def metrics():
         return sum(p.get("KeyCount",0) for p in client("s3").get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=prefix))
     return {"queues":queues,"completed":count+sum(colors.values()),"files":objects("orders/")+objects("raw/"),"colors":colors,"quarantine":objects("quarantine/"),"processed":objects("processed/")}
 
+def security_checks():
+    checks = []
+    def check(name, fn):
+        try:
+            ok, evidence = fn()
+            checks.append(dict(name=name, status="pass" if ok else "fail", evidence=evidence))
+        except Exception as exc:
+            checks.append(dict(name=name, status="unknown", evidence=type(exc).__name__))
+    def public():
+        d = client("s3").get_public_access_block(Bucket=BUCKET)["PublicAccessBlockConfiguration"]
+        return all(d.get(k) is True for k in ("BlockPublicAcls","IgnorePublicAcls","BlockPublicPolicy","RestrictPublicBuckets")), d
+    def encryption():
+        d = client("s3").get_bucket_encryption(Bucket=BUCKET)["ServerSideEncryptionConfiguration"]
+        return any(r.get("ApplyServerSideEncryptionByDefault", {}).get("SSEAlgorithm") in ("AES256","aws:kms") for r in d["Rules"]), d
+    def attrs(name):
+        sqs = client("sqs")
+        return sqs.get_queue_attributes(QueueUrl=sqs.get_queue_url(QueueName=name)["QueueUrl"], AttributeNames=["All"])["Attributes"]
+    def sse(name):
+        d = attrs(name)
+        return d.get("SqsManagedSseEnabled") == "true" or bool(d.get("KmsMasterKeyId")), {k:d[k] for k in ("SqsManagedSseEnabled","KmsMasterKeyId") if k in d}
+    def policy():
+        d = attrs("banking-transactions")
+        p = json.loads(d.get("Policy","{}"))
+        expected = "arn:aws:sns:us-east-1:000000000000:banking-ingestion"
+        ok = any(s.get("Effect")=="Allow" and s.get("Principal")=={"Service":"sns.amazonaws.com"} and s.get("Action")=="sqs:SendMessage" and s.get("Resource")==d["QueueArn"] and s.get("Condition",{}).get("ArnEquals",{}).get("aws:SourceArn")==expected for s in p.get("Statement",[]))
+        return ok, p
+    def redrive():
+        d = json.loads(attrs("banking-transactions").get("RedrivePolicy","{}"))
+        return d.get("deadLetterTargetArn")==attrs("banking-dlq")["QueueArn"] and int(d.get("maxReceiveCount",0))==3, d
+    check("S3 Public Access", public)
+    check("S3 Encryption", encryption)
+    check("SQS Encryption", lambda: sse("banking-transactions"))
+    check("DLQ Encryption", lambda: sse("banking-dlq"))
+    check("SNS SourceArn", policy)
+    check("DLQ Redrive", redrive)
+    checks.append(dict(name="IAM Enforcement",status="unknown",evidence="AWS real não validada"))
+    return {"checks":checks,"scope":"LocalStack configuration only","checkedAt":time.time()}
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, data, status=200):
         body = json.dumps(data, default=str).encode()
@@ -57,6 +95,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length",str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+            elif urlsplit(self.path).path == "/security":
+                self.reply(security_checks())
             elif urlsplit(self.path).path == "/metrics":
                 self.reply(metrics())
             elif urlsplit(self.path).path == "/live":
