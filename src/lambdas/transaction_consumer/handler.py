@@ -25,7 +25,9 @@ def process(record, table):
         import boto3
         if os.environ.get("WORKFLOW_ARN"):
             stage("workflow.started")
-            result = boto3.client("stepfunctions", endpoint_url=os.environ.get("AWS_ENDPOINT_URL")).start_sync_execution(stateMachineArn=os.environ["WORKFLOW_ARN"], input=json.dumps({"traceId":trace,"simulateFailure":bool(data.get("simulateFailure"))}))
+            from botocore.config import Config
+            endpoint = os.environ.get("AWS_ENDPOINT_URL")
+            result = boto3.client("stepfunctions", endpoint_url=endpoint, config=Config(inject_host_prefix=not bool(endpoint))).start_sync_execution(stateMachineArn=os.environ["WORKFLOW_ARN"], input=json.dumps({"traceId":trace,"simulateFailure":bool(data.get("simulateFailure"))}))
             if result["status"] != "SUCCEEDED":
                 raise RuntimeError("workflow failed")
             stage("workflow.completed")
