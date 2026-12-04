@@ -15,7 +15,8 @@ def process(record, table):
         raise RuntimeError("synthetic failure")
     try:
         table.put_item(Item={"reference": key, "status": "COMPLETED", "traceId": trace},
-                       ConditionExpression="attribute_not_exists(reference)")
+                       ConditionExpression="attribute_not_exists(#ref)",
+                       ExpressionAttributeNames={"#ref": "reference"})
     except table.meta.client.exceptions.ConditionalCheckFailedException:
         print(json.dumps({"event":"order.duplicate","traceId":trace}), flush=True)
         return
@@ -27,7 +28,7 @@ def handle_batch(event, table):
         try:
             process(record, table)
         except Exception as exc:
-            print(json.dumps({"messageId": record["messageId"], "error": type(exc).__name__}))
+            print(json.dumps({"messageId": record["messageId"], "error": type(exc).__name__, "errorDetail": str(exc)}))
             failures.append({"itemIdentifier": record["messageId"]})
     return {"batchItemFailures": failures}
 
