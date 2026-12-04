@@ -47,9 +47,9 @@ def enable(role, source):
             s3.delete_object(Bucket="banking-orders-raw",Key=f"{prefix}/{trace}.json")
     iam.put_role_policy(RoleName="banking-consumer",PolicyName="workflow-start",PolicyDocument=json.dumps({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"states:StartSyncExecution","Resource":arn}]}))
     queue = sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"]
-    sqs.set_queue_attributes(QueueUrl=queue,Attributes={"VisibilityTimeout":"1800"})
+    sqs.set_queue_attributes(QueueUrl=queue,Attributes={"VisibilityTimeout":"40"})
     for mapping in lam.list_event_source_mappings(FunctionName="banking-consumer",EventSourceArn=source)["EventSourceMappings"]:
-        lam.update_event_source_mapping(UUID=mapping["UUID"],BatchSize=10)
-    lam.update_function_configuration(FunctionName="banking-consumer",Timeout=300,Environment={"Variables":{"TABLE_NAME":"banking-transactions","WORKFLOW_ARN":arn}})
+        lam.update_event_source_mapping(UUID=mapping["UUID"],BatchSize=1)
+    lam.update_function_configuration(FunctionName="banking-consumer",Timeout=35,Environment={"Variables":{"TABLE_NAME":"banking-transactions","WORKFLOW_ARN":arn}})
     lam.get_waiter("function_updated_v2").wait(FunctionName="banking-consumer")
     print("Express workflow enabled:",arn)
