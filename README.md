@@ -215,7 +215,7 @@ This is an educational reference architecture, not a production banking system. 
 
 ## Experimental queue lab
 
-Requires Docker Desktop, Python 3.12 and a LocalStack token with suitable service coverage. Set LOCALSTACK_AUTH_TOKEN privately; never commit it. Wait for LocalStack readiness before setup.
+Requires Docker Desktop and Python 3.12. LocalStack Community 4.3.0 is pinned for this isolated educational lab; startup and health endpoint were verified on Windows. Service integration remains to be validated. This older image is not recommended for production. Wait for LocalStack readiness before setup.
 
 ```powershell
 python -m pip install -r requirements-local.txt
