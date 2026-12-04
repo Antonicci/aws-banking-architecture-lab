@@ -38,8 +38,21 @@ def main():
     iam.put_role_policy(RoleName="banking-consumer", PolicyName="local-consumer", PolicyDocument=json.dumps({
         "Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["sqs:ReceiveMessage","sqs:DeleteMessage","sqs:GetQueueAttributes"],"Resource":source},
         {"Effect":"Allow","Action":"dynamodb:PutItem","Resource":["arn:aws:dynamodb:us-east-1:000000000000:table/"+n for n in ("banking-transactions","banking-blue","banking-purple")]},
-        {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":"arn:aws:s3:::banking-orders-raw/*"},
+        {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::banking-orders-raw/raw/*"},
+        {"Effect":"Allow","Action":"s3:PutObject","Resource":["arn:aws:s3:::banking-orders-raw/processed/*","arn:aws:s3:::banking-orders-raw/quarantine/*"]},
         {"Effect":"Allow","Action":["logs:CreateLogGroup","logs:CreateLogStream","logs:PutLogEvents"],"Resource":"*"}]}))
+    # Explicit local security configuration; emulator enforcement may differ from AWS.
+    s3 = client("s3")
+    bucket = "banking-orders-raw"
+    if bucket not in [b["Name"] for b in s3.list_buckets()["Buckets"]]:
+        s3.create_bucket(Bucket=bucket)
+    s3.put_public_access_block(Bucket=bucket, PublicAccessBlockConfiguration={
+        "BlockPublicAcls": True, "IgnorePublicAcls": True,
+        "BlockPublicPolicy": True, "RestrictPublicBuckets": True})
+    s3.put_bucket_encryption(Bucket=bucket, ServerSideEncryptionConfiguration={
+        "Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]})
+    for url in (queue, dlq):
+        sqs.set_queue_attributes(QueueUrl=url, Attributes={"SqsManagedSseEnabled": "true"})
     package = io.BytesIO()
     with zipfile.ZipFile(package,"w") as z:
         for module in ("handler.py","pipeline.py","file_flow.py"):
