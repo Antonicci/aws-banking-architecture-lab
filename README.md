@@ -104,3 +104,7 @@ Use the dashboard consumer selector to switch between the existing Docker contai
 Future cloud validation: API Gateway authentication and throttling, ECS Fargate service and queue-driven autoscaling, ALB health checks for HTTP services, CloudWatch alarms, multi-AZ resilience, IAM enforcement, cost and load testing. SQS workers do not inherently require an ALB. Review visibility timeout, workflow duration, retry policy, idempotency and graceful shutdown before deployment. The separate API baseline is not wired to the dashboard ingestion path.
 
 This is an educational lab, not a production banking system. No real credentials, money or personal data should be used.
+
+### Early idempotency guard
+
+Both local consumers reserve the trace reference atomically in `banking-idempotency` before reading raw data or starting Express. Completed duplicates are acknowledged, active reservations are retried, failed reservations can be reacquired, and abandoned locks expire after 300 seconds. Completed records have a seven-day TTL. Final conditional writes remain a second line of defense. This uses the lab trace as the business key; production requires a stable client/business key, lease sizing and reconciliation of partial side effects. Integration validation of this enhancement is pending.
