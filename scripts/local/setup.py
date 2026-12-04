@@ -1,0 +1,51 @@
+"""Provision disposable local AWS resources only. Run from repository root."""
+import json
+import time
+import zipfile
+import io
+import boto3
+from botocore.exceptions import ClientError
+
+SESSION = boto3.Session(aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
+def client(service):
+    return SESSION.client(service, endpoint_url="http://127.0.0.1:4566")
+
+def main():
+    sqs, db, iam, lam = [client(s) for s in ("sqs", "dynamodb", "iam", "lambda")]
+    dlq = sqs.create_queue(QueueName="banking-dlq")["QueueUrl"]
+    arn = sqs.get_queue_attributes(QueueUrl=dlq, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
+    queue = sqs.create_queue(QueueName="banking-transactions", Attributes={
+        "VisibilityTimeout": "60", "RedrivePolicy": json.dumps({"deadLetterTargetArn": arn, "maxReceiveCount": 3})
+    })["QueueUrl"]
+    source = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
+    if "banking-transactions" not in db.list_tables()["TableNames"]:
+        db.create_table(TableName="banking-transactions", KeySchema=[{"AttributeName":"reference","KeyType":"HASH"}],
+                        AttributeDefinitions=[{"AttributeName":"reference","AttributeType":"S"}], BillingMode="PAY_PER_REQUEST")
+    db.get_waiter("table_exists").wait(TableName="banking-transactions")
+    try:
+        role = iam.create_role(RoleName="banking-consumer", AssumeRolePolicyDocument=json.dumps({
+            "Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}))["Role"]["Arn"]
+    except iam.exceptions.EntityAlreadyExistsException:
+        role = iam.get_role(RoleName="banking-consumer")["Role"]["Arn"]
+    iam.put_role_policy(RoleName="banking-consumer", PolicyName="local-consumer", PolicyDocument=json.dumps({
+        "Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["sqs:ReceiveMessage","sqs:DeleteMessage","sqs:GetQueueAttributes"],"Resource":source},
+        {"Effect":"Allow","Action":"dynamodb:PutItem","Resource":"arn:aws:dynamodb:us-east-1:000000000000:table/banking-transactions"},
+        {"Effect":"Allow","Action":["logs:CreateLogGroup","logs:CreateLogStream","logs:PutLogEvents"],"Resource":"*"}]}))
+    package = io.BytesIO()
+    with zipfile.ZipFile(package,"w") as z:
+        z.write("src/lambdas/transaction_consumer/handler.py","handler.py")
+    name = "banking-consumer"
+    try:
+        lam.create_function(FunctionName=name, Runtime="python3.12", Role=role, Handler="handler.handler",
+                            Code={"ZipFile":package.getvalue()}, Timeout=10, Environment={"Variables":{"TABLE_NAME":"banking-transactions"}})
+    except lam.exceptions.ResourceConflictException:
+        lam.update_function_code(FunctionName=name, ZipFile=package.getvalue())
+    lam.get_waiter("function_active_v2").wait(FunctionName=name)
+    mappings = lam.list_event_source_mappings(FunctionName=name, EventSourceArn=source)["EventSourceMappings"]
+    if not mappings:
+        lam.create_event_source_mapping(FunctionName=name, EventSourceArn=source, BatchSize=10,
+            ScalingConfig={"MaximumConcurrency":5}, FunctionResponseTypes=["ReportBatchItemFailures"])
+    print("Queue:", queue, "\nDLQ:", dlq)
+
+if __name__ == "__main__":
+    main()
