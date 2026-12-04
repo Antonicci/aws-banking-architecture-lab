@@ -129,6 +129,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("Content-Type") != "application/json":
                     return self.reply({"error":"JSON required"},415)
                 with WRITE_LOCK:
+                    if data.get('action') == 'consumer':
+                        from scripts.local.container_status import switch
+                        return self.reply(switch(data.get('mode')))
                     return self.reply(action(data))
             count = int(data["count"])
             if not 1 <= count <= 1000:
