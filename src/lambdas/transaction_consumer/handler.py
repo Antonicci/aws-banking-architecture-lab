@@ -8,11 +8,19 @@ def process(record, table):
     key = data["reference"]
     trace = data.get("traceId", key)
     started = time.monotonic()
+    attempt = int(record.get("attributes", {}).get("ApproximateReceiveCount", "1"))
+    def stage(event):
+        print(json.dumps({"event":event,"traceId":trace,"attempt":attempt,"durationMs":round((time.monotonic()-started)*1000,2)}), flush=True)
+    stage("consumer.received")
+    if attempt > 1:
+        stage("retry.started")
     print(json.dumps({"event":"validation.started","traceId":trace,"reference":key}), flush=True)
     if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
         raise ValueError("invalid reference")
     if data.get("simulateFailure"):
         raise RuntimeError("synthetic failure")
+    stage("validation.completed")
+    stage("persistence.started")
     try:
         table.put_item(Item={"reference": key, "status": "COMPLETED", "traceId": trace},
                        ConditionExpression="attribute_not_exists(#ref)",
