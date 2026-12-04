@@ -21,6 +21,11 @@ def process(record, table):
     stage("consumer.received")
     if attempt > 1:
         stage("retry.started")
+    if data.get("fileVersion") == 2:
+        import boto3
+        from file_flow import process_file
+        endpoint = os.environ.get("AWS_ENDPOINT_URL")
+        return process_file(data, boto3.client("s3", endpoint_url=endpoint), boto3.resource("dynamodb", endpoint_url=endpoint), stage)
     print(json.dumps({"event":"validation.started","traceId":trace,"reference":key}), flush=True)
     if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
         raise ValueError("invalid reference")
