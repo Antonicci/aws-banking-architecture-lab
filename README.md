@@ -9,7 +9,7 @@
 
 An independent engineering lab exploring transaction intake, asynchronous processing, workflow orchestration, containerized services and operational resilience. All transactions are fictional. No affiliation with a financial institution is implied.
 
-**Current milestone:** v0.1 — executable Python transaction API, local HTTP adapter, OpenAPI contract and automated unit tests. AWS service emulation is the next milestone; the complete target architecture below is a design, not a claim of deployed functionality.
+**Current milestone:** v0.1 — executable Python transaction API, local HTTP adapter, OpenAPI contract and automated unit tests. Local AWS emulation and queue consumer code are included but integration validation is pending; the complete target architecture below is a design, not a claim of deployed functionality.
 
 ## 1. Target architecture
 
@@ -69,10 +69,10 @@ The same handler is designed for API Gateway HTTP API payload format 2.0. The lo
 | Input validation and structured logs | Implemented |
 | OpenAPI contract | Implemented |
 | Python unit tests | Implemented; initial CI passed |
-| LocalStack / AWS CLI provisioning | Planned |
-| SQS, DLQ and persistent idempotency | Planned |
-| Step Functions and compensation | Planned |
-| ECS Fargate, ALB and scaling | Planned |
+| LocalStack / SDK provisioning | Code available; integration validation pending |
+| SQS, DLQ and persistent idempotency | Code available; integration validation pending |
+| Step Functions and compensation | Illustrative ASL; not deployed |
+| ECS Fargate, ALB and scaling | Scaling model available; deployment planned |
 | JWT authorization and distributed tracing | Planned |
 
 ## 3. Target transaction lifecycle
@@ -197,7 +197,7 @@ flowchart LR
     end
 ```
 
-Planned: repeatable PowerShell provisioning scripts using explicit local endpoints, synthetic credentials and Docker. Service coverage depends on the selected LocalStack version and edition. Container scaling, IAM enforcement, multi-AZ resilience and managed-service performance cannot be faithfully established by local emulation alone.
+Available: Python SDK provisioning using explicit local endpoints, synthetic credentials and Docker. Service coverage depends on the selected LocalStack version and edition. Container scaling, IAM enforcement, multi-AZ resilience and managed-service performance cannot be faithfully established by local emulation alone.
 
 ## 9. Engineering roadmap
 
@@ -212,3 +212,32 @@ Planned: repeatable PowerShell provisioning scripts using explicit local endpoin
 ## 10. Scope and safety
 
 This is an educational reference architecture, not a production banking system. No real financial data, credentials or transactions should be used. The optional cloud infrastructure is not required for local execution and must not be deployed without reviewing authentication, permissions and costs.
+
+## Experimental queue lab
+
+Requires Docker Desktop, Python 3.12 and a LocalStack token with suitable service coverage. Set LOCALSTACK_AUTH_TOKEN privately; never commit it. Wait for LocalStack readiness before setup.
+
+```powershell
+python -m pip install -r requirements-local.txt
+docker compose up -d
+python -m scripts.local.setup
+python -m scripts.local.load --count 100
+python -m scripts.local.load --count 3 --failure
+python -m src.scaling.model
+```
+
+The load generator publishes directly to SQS; the HTTP baseline is not yet connected. Integration testing is pending. No Terraform or real AWS credentials are required.
+
+```mermaid
+flowchart LR
+ Q[SQS backlog] --> M[Event source mapping]
+ M --> L1[Lambda batch]
+ M --> L2[Lambda batch]
+ L1 --> D[(DynamoDB)]
+ L2 --> D
+ Q -. metrics .-> CW[CloudWatch]
+ CW --> AS[Application Auto Scaling]
+ AS -. alternative design .-> ECS[ECS workers]
+```
+
+See [scaling decisions](docs/architecture/scaling.md) and [illustrative ASL workflow](workflows/transaction-workflow.asl.json). ECS scaling is a mathematical model only; the workflow uses Pass states and is not integrated. Stop the local environment with docker compose down.
