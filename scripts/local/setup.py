@@ -30,10 +30,11 @@ def main():
         db.create_table(TableName="banking-transactions", KeySchema=[{"AttributeName":"reference","KeyType":"HASH"}],
                         AttributeDefinitions=[{"AttributeName":"reference","AttributeType":"S"}], BillingMode="PAY_PER_REQUEST")
     db.get_waiter("table_exists").wait(TableName="banking-transactions")
-    for name in ("banking-blue", "banking-purple"):
+    for name in ("banking-blue", "banking-purple", "banking-idempotency"):
         if name not in db.list_tables()["TableNames"]:
             db.create_table(TableName=name, KeySchema=[{"AttributeName":"reference","KeyType":"HASH"}], AttributeDefinitions=[{"AttributeName":"reference","AttributeType":"S"}], BillingMode="PAY_PER_REQUEST")
         db.get_waiter("table_exists").wait(TableName=name)
+    db.update_time_to_live(TableName="banking-idempotency", TimeToLiveSpecification={"Enabled":True,"AttributeName":"ttl"}) if db.describe_time_to_live(TableName="banking-idempotency")["TimeToLiveDescription"]["TimeToLiveStatus"] == "DISABLED" else None
     try:
         role = iam.create_role(RoleName="banking-consumer", AssumeRolePolicyDocument=json.dumps({
             "Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}))["Role"]["Arn"]
@@ -41,7 +42,7 @@ def main():
         role = iam.get_role(RoleName="banking-consumer")["Role"]["Arn"]
     iam.put_role_policy(RoleName="banking-consumer", PolicyName="local-consumer", PolicyDocument=json.dumps({
         "Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["sqs:ReceiveMessage","sqs:DeleteMessage","sqs:GetQueueAttributes","sqs:GetQueueUrl","sqs:ChangeMessageVisibility"],"Resource":source},
-        {"Effect":"Allow","Action":"dynamodb:PutItem","Resource":["arn:aws:dynamodb:us-east-1:000000000000:table/"+n for n in ("banking-transactions","banking-blue","banking-purple")]},
+        {"Effect":"Allow","Action":["dynamodb:PutItem","dynamodb:GetItem","dynamodb:UpdateItem"],"Resource":["arn:aws:dynamodb:us-east-1:000000000000:table/"+n for n in ("banking-transactions","banking-blue","banking-purple","banking-idempotency")]},
         {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::banking-orders-raw/raw/*"},
         {"Effect":"Allow","Action":"s3:PutObject","Resource":["arn:aws:s3:::banking-orders-raw/processed/*","arn:aws:s3:::banking-orders-raw/quarantine/*"]},
         {"Effect":"Allow","Action":["logs:CreateLogGroup","logs:CreateLogStream","logs:PutLogEvents"],"Resource":"*"}]}))
