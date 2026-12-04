@@ -28,7 +28,12 @@ def handle_batch(event, table):
         try:
             process(record, table)
         except Exception as exc:
-            print(json.dumps({"messageId": record["messageId"], "error": type(exc).__name__, "errorDetail": str(exc)}))
+            try:
+                data = json.loads(record["body"])
+                trace = data.get("traceId", data.get("reference"))
+            except Exception:
+                trace = None
+            print(json.dumps({"event":"order.failed","traceId":trace,"messageId":record["messageId"],"attempt":record.get("attributes",{}).get("ApproximateReceiveCount"),"error":type(exc).__name__,"errorDetail":str(exc)}), flush=True)
             failures.append({"itemIdentifier": record["messageId"]})
     return {"batchItemFailures": failures}
 
