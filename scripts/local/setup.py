@@ -1,5 +1,6 @@
 """Provision disposable local AWS resources only. Run from repository root."""
 import json
+import os
 import time
 import zipfile
 import io
@@ -70,6 +71,9 @@ def main():
     if not mappings:
         lam.create_event_source_mapping(FunctionName=name, EventSourceArn=source, BatchSize=10,
             ScalingConfig={"MaximumConcurrency":5}, FunctionResponseTypes=["ReportBatchItemFailures"])
+    if os.environ.get("BANKING_WORKFLOW") == "1":
+        from scripts.local.workflow_setup import enable
+        enable(role, source)
     print("Queue:", queue, "\nDLQ:", dlq)
 
 if __name__ == "__main__":
