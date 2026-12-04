@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from scripts.local.setup import client
+from scripts.local.diagnostics import diagnostic, inspect_order, action
 
 BUCKET = "banking-orders-raw"
 def submit():
@@ -33,7 +34,7 @@ def metrics():
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, data, status=200):
-        body = json.dumps(data).encode()
+        body = json.dumps(data, default=str).encode()
         self.send_response(status)
         self.send_header("Content-Type","application/json")
         self.send_header("Content-Length",str(len(body)))
@@ -50,18 +51,27 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             elif urlsplit(self.path).path == "/metrics":
                 self.reply(metrics())
+            elif urlsplit(self.path).path == "/diagnostics":
+                self.reply(diagnostic())
+            elif urlsplit(self.path).path.startswith("/trace/"):
+                self.reply(inspect_order(urlsplit(self.path).path.split("/")[-1]))
             else:
                 self.reply({"error":"not found"},404)
         except Exception as exc:
             self.reply({"error":str(exc)},500)
     def do_POST(self):
-        if urlsplit(self.path).path != "/orders":
+        if urlsplit(self.path).path not in ("/orders","/actions"):
             return self.reply({"error":"not found"},404)
         try:
             length = int(self.headers.get("Content-Length","0"))
             if not 0 < length <= 4096:
                 raise ValueError("invalid body length")
-            count = int(json.loads(self.rfile.read(length))["count"])
+            data = json.loads(self.rfile.read(length))
+            if urlsplit(self.path).path == "/actions":
+                if self.headers.get("Content-Type") != "application/json":
+                    return self.reply({"error":"JSON required"},415)
+                return self.reply(action(data))
+            count = int(data["count"])
             if not 1 <= count <= 1000:
                 raise ValueError("count must be 1..1000")
             with ThreadPoolExecutor(max_workers=8) as pool:
