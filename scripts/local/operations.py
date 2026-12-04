@@ -10,9 +10,9 @@ from scripts.local.setup import client
 from scripts.local.diagnostics import diagnostic, inspect_order, action
 
 BUCKET = "banking-orders-raw"
-def submit():
+def submit(failure=False):
     trace = uuid.uuid4().hex
-    order = {"reference": trace, "traceId": trace, "amount": "150.00", "createdAt": time.time()}
+    order = {"reference": trace, "traceId": trace, "amount": "150.00", "createdAt": time.time(), "simulateFailure": failure}
     client("s3").put_object(Bucket=BUCKET, Key=f"orders/{trace}.json", Body=json.dumps(order).encode(), ContentType="application/json")
     sqs = client("sqs")
     sqs.send_message(QueueUrl=sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"], MessageBody=json.dumps(order))
@@ -51,6 +51,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             elif urlsplit(self.path).path == "/metrics":
                 self.reply(metrics())
+            elif urlsplit(self.path).path == "/live":
+                from scripts.local.live import snapshot
+                self.reply(snapshot())
             elif urlsplit(self.path).path == "/diagnostics":
                 self.reply(diagnostic())
             elif urlsplit(self.path).path.startswith("/trace/"):
@@ -75,8 +78,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 1 <= count <= 1000:
                 raise ValueError("count must be 1..1000")
             with ThreadPoolExecutor(max_workers=8) as pool:
-                traces = list(pool.map(lambda _:submit(), range(count)))
-            self.reply({"accepted":len(traces),"sampleTraceIds":traces[:5]},202)
+                traces = list(pool.map(lambda _:submit(data.get("simulateFailure") is True), range(count)))
+            self.reply({"accepted":len(traces),"sampleTraceIds":traces[:5],"traceIds":traces},202)
         except Exception as exc:
             self.reply({"error":str(exc)},500)
 
