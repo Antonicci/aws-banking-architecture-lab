@@ -63,4 +63,16 @@ def handle_batch(event, table):
 def handler(event, context):
     import boto3
     table = boto3.resource("dynamodb", endpoint_url=os.environ.get("AWS_ENDPOINT_URL")).Table(os.environ["TABLE_NAME"])
-    return handle_batch(event, table)
+    request_id = context.aws_request_id
+    traces = []
+    for record in event["Records"]:
+        try:
+            data = json.loads(record["body"])
+            traces.append(data.get("traceId", data.get("reference")))
+        except (ValueError, TypeError):
+            pass
+    print(json.dumps({"event":"batch.started","invocationId":request_id,"traceIds":traces,"size":len(event["Records"]),"atMs":time.time()*1000}),flush=True)
+    try:
+        return handle_batch(event, table)
+    finally:
+        print(json.dumps({"event":"batch.finished","invocationId":request_id,"traceIds":traces,"size":len(event["Records"]),"atMs":time.time()*1000}),flush=True)
