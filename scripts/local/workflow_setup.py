@@ -34,9 +34,17 @@ def enable(role, source):
     else:
         sf.update_state_machine(stateMachineArn=arn,definition=json.dumps(definition),roleArn=execution_role)
     # Probe synchronous execution support before changing the consumer.
-    probe = sf.start_sync_execution(stateMachineArn=arn,input=json.dumps({"traceId":"0"*32}))
-    if probe.get("status") not in ("FAILED","SUCCEEDED"):
-        raise RuntimeError("Synchronous Express execution unavailable")
+    import uuid
+    trace = uuid.uuid4().hex
+    s3 = client("s3")
+    s3.put_object(Bucket="banking-orders-raw",Key=f"raw/{trace}.json",Body=b"{broken")
+    try:
+        probe = sf.start_sync_execution(stateMachineArn=arn,input=json.dumps({"traceId":trace}))
+        if probe.get("status") != "SUCCEEDED" or json.loads(probe.get("output","{}")).get("status") != "QUARANTINED":
+            raise RuntimeError("Express workflow quarantine probe failed")
+    finally:
+        for prefix in ("raw","quarantine"):
+            s3.delete_object(Bucket="banking-orders-raw",Key=f"{prefix}/{trace}.json")
     iam.put_role_policy(RoleName="banking-consumer",PolicyName="workflow-start",PolicyDocument=json.dumps({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"states:StartSyncExecution","Resource":arn}]}))
     queue = sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"]
     sqs.set_queue_attributes(QueueUrl=queue,Attributes={"VisibilityTimeout":"1800"})
