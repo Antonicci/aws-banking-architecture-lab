@@ -2,6 +2,13 @@ import json
 import os
 import re
 import time
+from decimal import Decimal, InvalidOperation
+
+def enrich(data):
+    amount = Decimal(str(data.get('amount', '150.00')))
+    if not amount.is_finite() or amount <= 0 or amount > 1000000 or amount != amount.quantize(Decimal('0.01')):
+        raise ValueError('invalid amount')
+    return {'amount': str(amount.quantize(Decimal('0.01'))), 'currency': 'BRL', 'riskBand': 'REVIEW' if amount >= 10000 else 'STANDARD'}
 
 def process(record, table):
     data = json.loads(record["body"])
@@ -20,9 +27,12 @@ def process(record, table):
     if data.get("simulateFailure"):
         raise RuntimeError("synthetic failure")
     stage("validation.completed")
+    stage("enrichment.started")
+    enriched = enrich(data)
+    stage("enrichment.completed")
     stage("persistence.started")
     try:
-        table.put_item(Item={"reference": key, "status": "COMPLETED", "traceId": trace},
+        table.put_item(Item={"reference": key, "status": "COMPLETED", "traceId": trace, **enriched},
                        ConditionExpression="attribute_not_exists(#ref)",
                        ExpressionAttributeNames={"#ref": "reference"})
     except table.meta.client.exceptions.ConditionalCheckFailedException:
