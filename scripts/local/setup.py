@@ -41,6 +41,8 @@ def main():
     except lam.exceptions.ResourceConflictException:
         lam.update_function_code(FunctionName=name, ZipFile=package.getvalue())
     lam.get_waiter("function_active_v2").wait(FunctionName=name)
+    lam.get_waiter("function_updated_v2").wait(FunctionName=name)
+    print("Deployed code SHA:", lam.get_function_configuration(FunctionName=name)["CodeSha256"])
     mappings = lam.list_event_source_mappings(FunctionName=name, EventSourceArn=source)["EventSourceMappings"]
     if not mappings:
         lam.create_event_source_mapping(FunctionName=name, EventSourceArn=source, BatchSize=10,
