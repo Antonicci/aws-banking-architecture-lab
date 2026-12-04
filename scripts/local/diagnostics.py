@@ -1,0 +1,75 @@
+import json
+import re
+import time
+from scripts.local.setup import client
+
+NAME = "banking-consumer"
+def mappings():
+    return client("lambda").list_event_source_mappings(FunctionName=NAME)["EventSourceMappings"]
+
+def diagnostic():
+    result = {}
+    def collect(name, fn):
+        try:
+            result[name] = fn()
+        except Exception as exc:
+            result[name] = {"error": str(exc)}
+    collect("mappings", mappings)
+    collect("function", lambda: {k:v for k,v in client("lambda").get_function_configuration(FunctionName=NAME).items() if k in ("State","LastUpdateStatus","LastUpdateStatusReason","CodeSha256","Timeout","MemorySize","Runtime")})
+    def queues():
+        sqs = client("sqs")
+        return {name:sqs.get_queue_attributes(QueueUrl=sqs.get_queue_url(QueueName=name)["QueueUrl"],AttributeNames=["All"])["Attributes"] for name in ("banking-transactions","banking-dlq")}
+    collect("queues", queues)
+    collect("logs", recent_logs)
+    return result
+
+def recent_logs(trace=None):
+    args = {"logGroupName":"/aws/lambda/"+NAME,"startTime":int((time.time()-3600)*1000),"limit":100}
+    if trace:
+        args["filterPattern"] = '"' + trace + '"'
+    try:
+        return client("logs").filter_log_events(**args).get("events",[])
+    except client("logs").exceptions.ResourceNotFoundException:
+        return []
+
+def inspect_order(trace):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",trace):
+        raise ValueError("Invalid trace ID")
+    result = {"traceId":trace,"logs":recent_logs(trace)}
+    try:
+        result["file"] = json.loads(client("s3").get_object(Bucket="banking-orders-raw",Key="orders/"+trace+".json")["Body"].read())
+    except client("s3").exceptions.NoSuchKey:
+        result["file"] = None
+    result["record"] = client("dynamodb").get_item(TableName="banking-transactions",Key={"reference":{"S":trace}}).get("Item")
+    return result
+
+def action(data):
+    kind = data["action"]
+    if kind in ("pause","resume","concurrency"):
+        ms = mappings()
+        if len(ms)!=1:
+            raise ValueError("Expected exactly one mapping")
+        args = {"UUID":ms[0]["UUID"]}
+        if kind=="concurrency":
+            n = int(data["value"])
+            if not 2<=n<=20:
+                raise ValueError("Lab concurrency must be 2..20")
+            args["ScalingConfig"]={"MaximumConcurrency":n}
+        else:
+            args["Enabled"]=kind=="resume"
+        return client("lambda").update_event_source_mapping(**args)
+    if kind=="redrive":
+        sqs=client("sqs")
+        source=sqs.get_queue_url(QueueName="banking-dlq")["QueueUrl"]
+        target=sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"]
+        moved=0
+        for _ in range(10):
+            messages=sqs.receive_message(QueueUrl=source,MaxNumberOfMessages=10,VisibilityTimeout=60).get("Messages",[])
+            if not messages:
+                break
+            for msg in messages:
+                sqs.send_message(QueueUrl=target,MessageBody=msg["Body"])
+                sqs.delete_message(QueueUrl=source,ReceiptHandle=msg["ReceiptHandle"])
+                moved+=1
+        return {"moved":moved,"limit":100,"note":"Local manual replay; duplicates possible; no new S3 files."}
+    raise ValueError("Unknown action")
