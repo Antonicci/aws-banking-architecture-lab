@@ -12,7 +12,7 @@ from scripts.local.diagnostics import diagnostic, inspect_order, action
 
 WRITE_LOCK = Lock()
 BUCKET = "banking-orders-raw"
-def submit(failure=False, color="mixed", invalid=False):
+def submit(failure=False, color="mixed", invalid=False, duplicate=False):
     trace = uuid.uuid4().hex
     order = {"reference": trace, "traceId": trace, "amount": "150.00", "createdAt": time.time(), "simulateFailure": failure}
     order.update(color=("blue" if int(trace[-1],16)%2==0 else "purple") if color=="mixed" else color, customerName="Synthetic Customer", email="test@example.invalid", customerId="TEST-"+trace[:8])
@@ -20,6 +20,8 @@ def submit(failure=False, color="mixed", invalid=False):
     client("s3").put_object(Bucket=BUCKET, Key=f"raw/{trace}.json", Body=raw, ContentType="application/json")
     sns = client("sns")
     sns.publish(TopicArn="arn:aws:sns:us-east-1:000000000000:banking-ingestion", Message=json.dumps({"reference":trace,"traceId":trace,"fileVersion":2,"simulateFailure":failure}))
+    if duplicate:
+        sns.publish(TopicArn="arn:aws:sns:us-east-1:000000000000:banking-ingestion", Message=json.dumps({"reference":trace,"traceId":trace,"fileVersion":2,"simulateFailure":failure}))
     print(json.dumps({"event":"order.accepted","traceId":trace,"timestamp":time.time()}), flush=True)
     return trace
 
@@ -138,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("count must be 1..1000")
             with WRITE_LOCK:
                 with ThreadPoolExecutor(max_workers=8) as pool:
-                    traces = list(pool.map(lambda _:submit(data.get("simulateFailure") is True, data.get("color","mixed"), data.get("invalid") is True), range(count)))
+                    traces = list(pool.map(lambda _:submit(data.get("simulateFailure") is True, data.get("color","mixed"), data.get("invalid") is True, data.get("duplicate") is True), range(count)))
             self.reply({"accepted":len(traces),"sampleTraceIds":traces[:5],"traceIds":traces},202)
         except Exception as exc:
             self.reply({"error":str(exc)},500)
