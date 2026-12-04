@@ -28,6 +28,26 @@ flowchart LR
 
 The local intake adapter writes raw JSON to S3 and explicitly publishes a pointer to SNS. Choose **one consumer at a time** in the dashboard. Lambda uses synchronous Express orchestration; Docker runs the processing logic directly.
 
+## Component status
+
+| Component | Environment | Status |
+|---|---|---|
+| S3 | LocalStack | Functional |
+| SNS | LocalStack | Functional |
+| SQS | LocalStack | Functional |
+| Lambda | LocalStack | Functional |
+| Step Functions Express | LocalStack | Functional |
+| DynamoDB | LocalStack | Functional |
+| DLQ and retry | LocalStack | Functional |
+| CloudWatch Logs | LocalStack | Functional |
+| Early idempotency | LocalStack | Normal processing observed; duplicate test pending |
+| Container worker | Docker | Previous version validated; updated image pending |
+| API Gateway | Contract and reference | Not integrated into ingestion |
+| ECS Fargate | Infrastructure reference | Not deployed |
+| IAM | LocalStack | Configured; enforcement not validated |
+| Auto Scaling | LocalStack | Configured; parallel scaling not demonstrated |
+| ALB / Target Groups | AWS | Not deployed |
+
 ## Demonstrated capabilities
 
 | Capability | Evidence / scope |
