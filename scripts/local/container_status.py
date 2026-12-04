@@ -1,10 +1,14 @@
 import subprocess
+import shutil
+import os
 import json
 from datetime import datetime
 from scripts.local.setup import client
 
 def docker(*args):
-    return subprocess.run(["docker",*args],capture_output=True,text=True,timeout=5,check=True).stdout
+    exe = shutil.which("docker") or os.path.join(os.environ.get("ProgramFiles",r"C:\Program Files"),"Docker","Docker","resources","bin","docker.exe")
+    p = subprocess.run([exe,*args],capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=10,check=True)
+    return p.stdout + ("\n"+p.stderr if args[0]=="logs" else "")
 
 def status():
     mappings = client("lambda").list_event_source_mappings(FunctionName="banking-consumer")["EventSourceMappings"]
@@ -15,11 +19,11 @@ def status():
         health = state.get("Health",{}).get("Status","unknown")
     except (OSError, subprocess.SubprocessError, ValueError):
         running, health = False, "unavailable"
-    return {"dockerRunning":running,"health":health,"lambdaStates":states,"mode":"docker" if running and states and all(s=="Disabled" for s in states) else "mixed" if running else "lambda" if "Enabled" in states else "paused"}
+    return {"dockerRunning":running,"health":health,"lambdaStates":states,"mode":"docker" if running and all(s=="Disabled" for s in states) else "mixed" if running else "lambda" if "Enabled" in states else "paused"}
 
 def events():
     try:
-        lines = docker("logs","--timestamps","--since","1h","--tail","1500","banking-worker").splitlines()
+        lines = docker("logs","--timestamps","--tail","1500","banking-worker").splitlines()
     except (OSError,subprocess.SubprocessError):
         return []
     result=[]
