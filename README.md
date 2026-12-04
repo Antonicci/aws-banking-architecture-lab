@@ -9,7 +9,46 @@
 
 An independent engineering lab exploring transaction intake, asynchronous processing, workflow orchestration, containerized services and operational resilience. All transactions are fictional. No affiliation with a financial institution is implied.
 
-**Current milestone:** v0.1 — executable Python transaction API, local HTTP adapter, OpenAPI contract and automated unit tests. Local AWS emulation and queue consumer code are included but integration validation is pending; the complete target architecture below is a design, not a claim of deployed functionality.
+**Current milestone:** executable local architecture lab, validated with LocalStack 4.3 and Docker Desktop. No AWS deployment or production performance claims.
+
+## Quick demo — validated local pipeline
+
+```mermaid
+flowchart LR
+ S3[S3 Raw] --> SNS --> SQS
+ SQS --> L[Lambda consumer]
+ SQS --> C[Docker worker - alternative]
+ L --> SF[Step Functions Express]
+ SF --> P[Validate / sanitize / enrich / route]
+ C --> P
+ P --> B[(DynamoDB Blue)]
+ P --> U[(DynamoDB Purple)]
+ P --> S[S3 Processed / Quarantine]
+ SQS -. redrive .-> D[DLQ]
+```
+
+Choose one consumer at a time. The dashboard detects the active consumer, displays real trace events with a slowed visual replay, and checks local security configuration.
+
+```powershell
+python -m pytest -q
+$env:BANKING_WORKFLOW="1"
+python -m scripts.local.setup
+python -m scripts.local.operations
+```
+
+Open http://127.0.0.1:18081/scaling. In a separate terminal run `python -m scripts.local.smoke_pipeline`. For Docker, pause Lambda consumption before starting the worker:
+
+```powershell
+docker build -t banking-consumer:local -f src/containers/consumer/Dockerfile .
+docker run -d --name banking-worker -p 127.0.0.1:18082:8080 -e AWS_ENDPOINT_URL=http://host.docker.internal:4566 -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e AWS_DEFAULT_REGION=us-east-1 banking-consumer:local
+curl.exe http://localhost:18082/health
+```
+
+Stop the worker before resuming Lambda consumption (`docker stop banking-worker`).
+
+**Observed validation:** 10 unit tests passed; local smoke test passed SNS/SQS, Blue/Purple routing, privacy and quarantine; Express workflow executed; three failed deliveries and DLQ observed; Docker build, HTTP health and real SQS processing confirmed. Local security configuration checks are not proof of AWS IAM enforcement.
+
+**Trade-offs:** synchronous Express preserves SQS failure feedback; conditional persistence protects against duplicate delivery. Docker uses long polling and explicit acknowledgement, with direct business processing rather than Express. Five-second failure visibility is a local demonstration optimization, not production guidance. ECS task definition is a deployment reference; ALB, cloud autoscaling and production API security remain target designs. The diagrams below describe the original baseline and future target, not the current deployed topology.
 
 ## 1. Target architecture
 
@@ -69,10 +108,10 @@ The same handler is designed for API Gateway HTTP API payload format 2.0. The lo
 | Input validation and structured logs | Implemented |
 | OpenAPI contract | Implemented |
 | Python unit tests | Implemented; initial CI passed |
-| LocalStack / SDK provisioning | Code available; integration validation pending |
-| SQS, DLQ and persistent idempotency | Code available; integration validation pending |
-| Step Functions and compensation | Illustrative ASL; not deployed |
-| ECS Fargate, ALB and scaling | Scaling model available; deployment planned |
+| LocalStack / SDK provisioning | Validated locally |
+| SQS, DLQ and persistent idempotency | Validated locally |
+| Step Functions and compensation | Express validated locally; compensation remains a target |
+| ECS Fargate, ALB and scaling | Docker worker validated; Fargate/ALB deployment planned |
 | JWT authorization and distributed tracing | Planned |
 
 ## 3. Target transaction lifecycle
