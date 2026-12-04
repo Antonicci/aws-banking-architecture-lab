@@ -1,4 +1,5 @@
 """Run locally without AWS: python -m scripts.local_api"""
+import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from src.lambdas.transaction_api.handler import handler
 
@@ -18,5 +19,12 @@ class RequestHandler(BaseHTTPRequestHandler):
     do_POST = dispatch
 
 if __name__ == "__main__":
-    print("Listening on http://127.0.0.1:8000")
-    HTTPServer(("127.0.0.1", 8000), RequestHandler).serve_forever()
+    parser = argparse.ArgumentParser(description="Local transaction API")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    try:
+        server = HTTPServer(("127.0.0.1", args.port), RequestHandler)
+    except OSError as exc:
+        parser.exit(1, f"Cannot bind port {args.port}: {exc}. Try --port 18080.\n")
+    print(f"Listening on http://127.0.0.1:{args.port}", flush=True)
+    server.serve_forever()
