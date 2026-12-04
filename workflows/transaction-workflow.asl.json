@@ -1,0 +1,56 @@
+{
+  "Comment": "Design example only; synthetic workflow with no external side effects",
+  "StartAt": "Validate",
+  "States": {
+    "Validate": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.reference",
+          "IsPresent": true,
+          "Next": "Reserve"
+        }
+      ],
+      "Default": "Rejected"
+    },
+    "Reserve": {
+      "Type": "Pass",
+      "Result": {
+        "status": "RESERVED"
+      },
+      "ResultPath": "$.reservation",
+      "Next": "RiskDecision"
+    },
+    "RiskDecision": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.simulateFailure",
+          "BooleanEquals": true,
+          "Next": "Compensate"
+        }
+      ],
+      "Default": "Complete"
+    },
+    "Compensate": {
+      "Type": "Pass",
+      "Result": {
+        "status": "COMPENSATED"
+      },
+      "ResultPath": "$.result",
+      "End": true
+    },
+    "Complete": {
+      "Type": "Pass",
+      "Result": {
+        "status": "COMPLETED"
+      },
+      "ResultPath": "$.result",
+      "End": true
+    },
+    "Rejected": {
+      "Type": "Fail",
+      "Error": "InvalidTransaction"
+    }
+  }
+}

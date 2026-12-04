@@ -1,0 +1,250 @@
+{
+  "Comment": "Synthetic file processing; only sanitized data enters workflow state",
+  "StartAt": "Validate",
+  "States": {
+    "Validate": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": {
+        "operation": "validate",
+        "data.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "TechnicalFailure"
+        }
+      ],
+      "Next": "Valid"
+    },
+    "Valid": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.valid",
+          "BooleanEquals": true,
+          "Next": "Protect"
+        }
+      ],
+      "Default": "Quarantine"
+    },
+    "Protect": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": {
+        "operation": "protect",
+        "data.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "TechnicalFailure"
+        }
+      ],
+      "Next": "Enrich"
+    },
+    "Enrich": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": {
+        "operation": "enrich",
+        "data.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "TechnicalFailure"
+        }
+      ],
+      "Next": "Archive"
+    },
+    "Archive": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": {
+        "operation": "archive",
+        "data.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "TechnicalFailure"
+        }
+      ],
+      "Next": "Color"
+    },
+    "Color": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.color",
+          "StringEquals": "blue",
+          "Next": "PersistBlue"
+        },
+        {
+          "Variable": "$.color",
+          "StringEquals": "purple",
+          "Next": "PersistPurple"
+        }
+      ],
+      "Default": "TechnicalFailure"
+    },
+    "PersistBlue": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": {
+        "operation": "persist_blue",
+        "data.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "TechnicalFailure"
+        }
+      ],
+      "Next": "Done"
+    },
+    "PersistPurple": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": {
+        "operation": "persist_purple",
+        "data.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "TechnicalFailure"
+        }
+      ],
+      "Next": "Done"
+    },
+    "Quarantine": {
+      "Type": "Task",
+      "Resource": "${WorkerArn}",
+      "Parameters": {
+        "operation": "quarantine",
+        "data.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "TechnicalFailure"
+        }
+      ],
+      "Next": "Done"
+    },
+    "Done": {
+      "Type": "Succeed"
+    },
+    "TechnicalFailure": {
+      "Type": "Fail",
+      "Error": "PipelineFailure"
+    }
+  }
+}

@@ -1,14 +1,106 @@
 # AWS Banking Architecture Lab
 
-Laboratório educacional de arquitetura AWS para processamento de transações fictícias: API Gateway, AWS Lambda, SQS, Step Functions, ECS Fargate e Terraform.
+**Event-driven financial processing | AWS serverless & container architecture**
 
-> ⚠️ Uso apenas para estudo. Não processa dinheiro real nem dados bancários. Nenhuma infraestrutura é implantada automaticamente.
+![Status](https://img.shields.io/badge/Status-Local%20demo%20validated-green)
+![Python](https://img.shields.io/badge/Python-3.12-blue)
+![AWS](https://img.shields.io/badge/AWS-Architecture-FF9900)
 
-## Status
+Independent reference architecture demonstrating resilient asynchronous processing, workflow orchestration, security configuration and operational observability. All orders are synthetic. No financial institution affiliation or production deployment is implied.
 
-- v0.1: API Gateway HTTP API + AWS Lambda (Python) + Terraform + testes
-- v0.2 (planejado): SQS, DLQ e idempotência
-- v0.3 (planejado): Step Functions e Saga
-- v0.4 (planejado): ECS Fargate, ALB e Auto Scaling
+## Architecture
 
-O código da v0.1 será desenvolvido na branch `feature/v0.1-serverless-foundation`, com pull request para revisão.
+```mermaid
+flowchart LR
+ A[S3 Raw] --> B[SNS] --> Q[SQS]
+ Q --> L[Lambda consumer]
+ Q --> C[Docker worker - alternative]
+ L --> F[Step Functions Express]
+ F --> V{Validation}
+ C --> V
+ V -->|Invalid| X[S3 Quarantine]
+ V -->|Valid| P[PII protection and enrichment]
+ P --> S[S3 Processed]
+ S --> R{Routing}
+ R --> D[(DynamoDB Blue)]
+ R --> E[(DynamoDB Purple)]
+ Q -. Redrive .-> DLQ[Dead-letter queue]
+```
+
+The local intake adapter writes raw JSON to S3 and explicitly publishes a pointer to SNS. Choose **one consumer at a time** in the dashboard. Lambda uses synchronous Express orchestration; Docker runs the processing logic directly.
+
+## Demonstrated capabilities
+
+| Capability | Evidence / scope |
+|---|---|
+| Event-driven ingestion | LocalStack S3, SNS, SQS |
+| Workflow orchestration | Express execution with validation and routing |
+| Lambda batching | Observed 15 orders in two invocations: 10 + 5; configured maximum concurrency 5, observed peak 1 in that test |
+| Container alternative | Docker image, health endpoint, long polling and explicit acknowledgement |
+| Reliability | Conditional persistence, partial batch failure reporting, retry and DLQ |
+| Data protection | Synthetic PII sanitization, quarantine, encryption and public-access configuration |
+| Observability | Structured trace IDs, observed invocation batches, replay and operational diagnostics |
+| API design | OpenAPI contract and separate Lambda-compatible HTTP baseline |
+| Cloud deployment | ECS task definition and baseline infrastructure references; not deployed |
+
+The local smoke test passed routing, privacy and quarantine. Docker build and health checks passed. The dashboard replay slows observed events for readability; it is not a latency benchmark. Lambda invocation counts are not proof of parallel scaling. ECS/Fargate autoscaling and AWS IAM enforcement have not been validated.
+
+## Run locally
+
+Requirements: Python 3.12, Docker Desktop, Git. From the repository root:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements-local.txt
+docker compose up -d
+python -m pytest -q
+$env:BANKING_WORKFLOW="1"
+python -m scripts.local.setup
+python -m scripts.local.operations
+```
+
+Wait for LocalStack readiness before setup. Open **http://127.0.0.1:18081/scaling**. Select Lambda + SFN and submit 15 orders. In another terminal:
+
+```powershell
+python -m scripts.local.smoke_pipeline
+```
+
+### Optional Docker consumer
+
+Pause Lambda consumption and provision the worker once:
+
+```powershell
+docker build -t banking-consumer:local -f src/containers/consumer/Dockerfile .
+docker run -d --name banking-worker -p 127.0.0.1:18082:8080 -e AWS_ENDPOINT_URL=http://host.docker.internal:4566 -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e AWS_DEFAULT_REGION=us-east-1 banking-consumer:local
+curl.exe http://localhost:18082/health
+```
+
+Use the dashboard consumer selector to switch between the existing Docker container and Lambda. Switch with an empty queue and no in-flight orders. Select Lambda again after setup to restore batch size 10. Stop the worker and run `docker compose down` when finished.
+
+## Architecture decisions
+
+| Decision | Trade-off |
+|---|---|
+| Lambda vs ECS | Event-driven managed execution vs explicit runtime and polling control |
+| Express vs Standard | Short synchronous workflow with failure feedback to SQS vs durable long-running orchestration |
+| SQS Standard | At-least-once delivery requires idempotency |
+| Backpressure | Queue buffering and maximum concurrency protect downstream systems |
+| Retry and DLQ | Three receives configured; local failure visibility override accelerates demonstrations, not production guidance |
+| Security | Scoped permissions, synthetic data and encryption configuration; real enforcement requires cloud testing |
+| Local-first | Repeatable low-cost experiments without claiming production equivalence |
+
+## Engineering references
+
+- [OpenAPI contract](contracts/openapi.yaml)
+- [Express state machine](infrastructure/workflows/banking-pipeline.asl.json)
+- [ECS task definition](infrastructure/ecs/consumer-task.json)
+- [Container worker](src/containers/consumer/worker.py)
+- [Scaling decisions](docs/architecture/scaling.md)
+- [Architecture decision record](docs/architecture/adr-001-serverless.md)
+- [CI workflow](.github/workflows/ci.yml)
+
+## Production considerations
+
+Future cloud validation: API Gateway authentication and throttling, ECS Fargate service and queue-driven autoscaling, ALB health checks for HTTP services, CloudWatch alarms, multi-AZ resilience, IAM enforcement, cost and load testing. SQS workers do not inherently require an ALB. Review visibility timeout, workflow duration, retry policy, idempotency and graceful shutdown before deployment. The separate API baseline is not wired to the dashboard ingestion path.
+
+This is an educational lab, not a production banking system. No real credentials, money or personal data should be used.

@@ -1,0 +1,37 @@
+openapi: 3.0.3
+info:
+  title: AWS Banking Architecture Lab
+  version: 0.1.0
+  description: Simulated transactions only; no actual money movement.
+paths:
+  /health:
+    get:
+      summary: Service health
+      responses:
+        '200':
+          description: Healthy
+  /transactions:
+    post:
+      summary: Accept a fictional transaction request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reference, amount]
+              properties:
+                reference:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{1,64}$'
+                amount:
+                  type: string
+                  description: Positive decimal with maximum two fractional digits
+                  example: '10.50'
+      responses:
+        '202':
+          description: Accepted by Lambda, without durable persistence
+        '400':
+          description: Invalid JSON
+        '422':
+          description: Validation error

@@ -1,0 +1,9 @@
+services:
+  localstack:
+    image: localstack/localstack:4.3.0
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      SQS_ENDPOINT_STRATEGY: domain
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
