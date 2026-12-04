@@ -13,27 +13,28 @@ def snapshot():
     timeline = []
     batches = {}
     logs = client("logs")
-    try:
-        for page in logs.get_paginator("filter_log_events").paginate(logGroupName="/aws/lambda/banking-consumer",startTime=int((time.time()-3600)*1000)):
-            for event in page.get("events",[]):
-                try:
-                    d=json.loads(event["message"])
-                except (ValueError,TypeError):
-                    continue
-                if not isinstance(d, dict):
-                    continue
-                if d.get("event") in ("batch.started","batch.finished") and d.get("invocationId"):
-                    batch=batches.setdefault(d["invocationId"],{"id":d["invocationId"],"size":d["size"],"traceIds":d["traceIds"]})
-                    batch["start" if d["event"]=="batch.started" else "end"]=d["atMs"]
-                key=d.get("traceId")
-                if key not in orders:
-                    continue
-                timeline.append({"timestamp":event["timestamp"], **d})
-                state={"consumer.received":"run","retry.started":"retry","validation.completed":"run","persistence.started":"run","validation.started":"run","order.quarantined":"quarantine","order.failed":"error","order.completed":"ok","order.duplicate":"ok"}.get(d.get("event"))
-                if state and event["timestamp"]>=orders[key].get("timestamp",0):
-                    orders[key]={"state":state,"timestamp":event["timestamp"],"attempt":d.get("attempt")}
-    except logs.exceptions.ResourceNotFoundException:
-        pass
+    for group in ("/aws/lambda/banking-consumer", "/aws/lambda/banking-workflow-worker"):
+        try:
+            for page in logs.get_paginator("filter_log_events").paginate(logGroupName=group,startTime=int((time.time()-3600)*1000)):
+                for event in page.get("events",[]):
+                    try:
+                        d=json.loads(event["message"])
+                    except (ValueError,TypeError):
+                        continue
+                    if not isinstance(d, dict):
+                        continue
+                    if d.get("event") in ("batch.started","batch.finished") and d.get("invocationId"):
+                        batch=batches.setdefault(d["invocationId"],{"id":d["invocationId"],"size":d["size"],"traceIds":d["traceIds"]})
+                        batch["start" if d["event"]=="batch.started" else "end"]=d["atMs"]
+                    key=d.get("traceId")
+                    if key not in orders:
+                        continue
+                    timeline.append({"timestamp":event["timestamp"], **d})
+                    state={"consumer.received":"run","retry.started":"retry","validation.completed":"run","persistence.started":"run","validation.started":"run","order.quarantined":"quarantine","order.failed":"error","order.completed":"ok","order.duplicate":"ok"}.get(d.get("event"))
+                    if state and event["timestamp"]>=orders[key].get("timestamp",0):
+                        orders[key]={"state":state,"timestamp":event["timestamp"],"attempt":d.get("attempt")}
+        except logs.exceptions.ResourceNotFoundException:
+            pass
     db=client("dynamodb")
     keys=list(orders)
     if keys:
