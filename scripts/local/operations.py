@@ -95,6 +95,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length",str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+            elif urlsplit(self.path).path == "/consumer":
+                from scripts.local.container_status import status
+                self.reply(status())
             elif urlsplit(self.path).path == "/workflow":
                 config = client("lambda").get_function_configuration(FunctionName="banking-consumer")
                 arn = config.get("Environment",{}).get("Variables",{}).get("WORKFLOW_ARN")
