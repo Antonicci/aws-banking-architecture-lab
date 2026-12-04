@@ -67,6 +67,36 @@ def action(data):
         else:
             args["Enabled"]=kind=="resume"
         return client("lambda").update_event_source_mapping(**args)
+    if kind=="reset":
+        if data.get("confirm") != "RESET_LOCAL":
+            raise ValueError("Explicit reset confirmation required")
+        lam=client("lambda")
+        ms=mappings()
+        if len(ms)!=1:
+            raise ValueError("Expected exactly one mapping")
+        uid=ms[0]["UUID"]
+        lam.update_event_source_mapping(UUID=uid,Enabled=False)
+        deadline=time.monotonic()+45
+        while lam.get_event_source_mapping(UUID=uid)["State"]!="Disabled":
+            if time.monotonic()>deadline: raise RuntimeError("Consumer not disabled; no data deleted")
+            time.sleep(1)
+        time.sleep(12)
+        sqs=client("sqs")
+        for name in ("banking-transactions","banking-dlq"):
+            sqs.purge_queue(QueueUrl=sqs.get_queue_url(QueueName=name)["QueueUrl"])
+        s3=client("s3")
+        bucket="banking-orders-raw"
+        for prefix in ("orders/","raw/","processed/","quarantine/"):
+            for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket,Prefix=prefix):
+                keys=[{"Key":o["Key"]} for o in page.get("Contents",[])]
+                if keys:
+                    result=s3.delete_objects(Bucket=bucket,Delete={"Objects":keys})
+                    if result.get("Errors"): raise RuntimeError(str(result["Errors"]))
+        db=client("dynamodb")
+        for table in ("banking-transactions","banking-blue","banking-purple"):
+            for page in db.get_paginator("scan").paginate(TableName=table,ProjectionExpression="#r",ExpressionAttributeNames={"#r":"reference"}):
+                for item in page["Items"]: db.delete_item(TableName=table,Key=item)
+        return {"reset":True,"consumer":"paused","note":"Wait 60 seconds before resuming consumption or submitting new orders. Historical logs retained."}
     if kind=="redrive":
         sqs=client("sqs")
         source=sqs.get_queue_url(QueueName="banking-dlq")["QueueUrl"]
