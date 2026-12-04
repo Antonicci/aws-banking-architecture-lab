@@ -22,6 +22,10 @@ def main():
         db.create_table(TableName="banking-transactions", KeySchema=[{"AttributeName":"reference","KeyType":"HASH"}],
                         AttributeDefinitions=[{"AttributeName":"reference","AttributeType":"S"}], BillingMode="PAY_PER_REQUEST")
     db.get_waiter("table_exists").wait(TableName="banking-transactions")
+    for name in ("banking-blue", "banking-purple"):
+        if name not in db.list_tables()["TableNames"]:
+            db.create_table(TableName=name, KeySchema=[{"AttributeName":"reference","KeyType":"HASH"}], AttributeDefinitions=[{"AttributeName":"reference","AttributeType":"S"}], BillingMode="PAY_PER_REQUEST")
+        db.get_waiter("table_exists").wait(TableName=name)
     try:
         role = iam.create_role(RoleName="banking-consumer", AssumeRolePolicyDocument=json.dumps({
             "Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}))["Role"]["Arn"]
@@ -29,11 +33,13 @@ def main():
         role = iam.get_role(RoleName="banking-consumer")["Role"]["Arn"]
     iam.put_role_policy(RoleName="banking-consumer", PolicyName="local-consumer", PolicyDocument=json.dumps({
         "Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["sqs:ReceiveMessage","sqs:DeleteMessage","sqs:GetQueueAttributes"],"Resource":source},
-        {"Effect":"Allow","Action":"dynamodb:PutItem","Resource":"arn:aws:dynamodb:us-east-1:000000000000:table/banking-transactions"},
+        {"Effect":"Allow","Action":"dynamodb:PutItem","Resource":["arn:aws:dynamodb:us-east-1:000000000000:table/"+n for n in ("banking-transactions","banking-blue","banking-purple")]},
+        {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":"arn:aws:s3:::banking-orders-raw/*"},
         {"Effect":"Allow","Action":["logs:CreateLogGroup","logs:CreateLogStream","logs:PutLogEvents"],"Resource":"*"}]}))
     package = io.BytesIO()
     with zipfile.ZipFile(package,"w") as z:
-        z.write("src/lambdas/transaction_consumer/handler.py","handler.py")
+        for module in ("handler.py","pipeline.py","file_flow.py"):
+            z.write("src/lambdas/transaction_consumer/"+module,module)
     name = "banking-consumer"
     try:
         lam.create_function(FunctionName=name, Runtime="python3.12", Role=role, Handler="handler.handler",
