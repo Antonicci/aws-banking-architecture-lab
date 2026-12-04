@@ -36,11 +36,20 @@ def inspect_order(trace):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",trace):
         raise ValueError("Invalid trace ID")
     result = {"traceId":trace,"logs":recent_logs(trace)}
-    try:
-        result["file"] = json.loads(client("s3").get_object(Bucket="banking-orders-raw",Key="orders/"+trace+".json")["Body"].read())
-    except client("s3").exceptions.NoSuchKey:
-        result["file"] = None
-    result["record"] = client("dynamodb").get_item(TableName="banking-transactions",Key={"reference":{"S":trace}}).get("Item")
+    result["files"] = {}
+    s3=client("s3")
+    for prefix in ("orders","raw","processed","quarantine"):
+        try:
+            raw=s3.get_object(Bucket="banking-orders-raw",Key=prefix+"/"+trace+".json")["Body"].read().decode("utf-8",errors="replace")
+            try: result["files"][prefix]=json.loads(raw)
+            except ValueError: result["files"][prefix]={"invalidJson":raw}
+        except s3.exceptions.NoSuchKey: pass
+    result["file"]=result["files"].get("raw",result["files"].get("orders"))
+    result["records"]={}
+    for table in ("banking-transactions","banking-blue","banking-purple"):
+        item=client("dynamodb").get_item(TableName=table,Key={"reference":{"S":trace}},ConsistentRead=True).get("Item")
+        if item: result["records"][table]=item
+    result["record"]=next(iter(result["records"].values()),None)
     return result
 
 def action(data):
