@@ -12,6 +12,38 @@ def enrich(data):
 
 def process(record, table):
     data = json.loads(record["body"])
+    if data.get("fileVersion") != 2:
+        return process_inner(record, table)
+    import boto3
+    import uuid
+    trace = data["traceId"]
+    if not re.fullmatch(r"[a-f0-9]{32}", trace):
+        raise ValueError("invalid trace")
+    guard = boto3.resource("dynamodb", endpoint_url=os.environ.get("AWS_ENDPOINT_URL")).Table("banking-idempotency")
+    owner = uuid.uuid4().hex
+    now = int(time.time())
+    def log(event):
+        print(json.dumps({"event":event,"traceId":trace,"attempt":int(record.get("attributes",{}).get("ApproximateReceiveCount","1"))}),flush=True)
+    try:
+        guard.put_item(Item={"reference":trace,"status":"IN_PROGRESS","owner":owner,"lockExpiresAt":now+300,"createdAt":now},ConditionExpression="attribute_not_exists(#r) OR #s = :failed OR (#s = :running AND lockExpiresAt <= :now)",ExpressionAttributeNames={"#r":"reference","#s":"status"},ExpressionAttributeValues={":failed":"FAILED",":running":"IN_PROGRESS",":now":now})
+    except guard.meta.client.exceptions.ConditionalCheckFailedException:
+        existing = guard.get_item(Key={"reference":trace},ConsistentRead=True).get("Item",{})
+        if existing.get("status") == "COMPLETED":
+            log("order.duplicate")
+            return
+        log("idempotency.busy")
+        raise RuntimeError("idempotency reservation busy")
+    log("idempotency.acquired")
+    try:
+        process_inner(record, table)
+    except Exception:
+        guard.update_item(Key={"reference":trace},UpdateExpression="SET #s = :failed",ConditionExpression="#o = :owner",ExpressionAttributeNames={"#s":"status","#o":"owner"},ExpressionAttributeValues={":failed":"FAILED",":owner":owner})
+        raise
+    guard.update_item(Key={"reference":trace},UpdateExpression="SET #s = :done, #ttl = :ttl",ConditionExpression="#o = :owner",ExpressionAttributeNames={"#s":"status","#o":"owner","#ttl":"ttl"},ExpressionAttributeValues={":done":"COMPLETED",":owner":owner,":ttl":int(time.time())+604800})
+    log("idempotency.completed")
+
+def process_inner(record, table):
+    data = json.loads(record["body"])
     key = data["reference"]
     trace = data.get("traceId", key)
     started = time.monotonic()

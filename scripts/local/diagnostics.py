@@ -46,9 +46,10 @@ def inspect_order(trace):
         except s3.exceptions.NoSuchKey: pass
     result["file"]=result["files"].get("raw",result["files"].get("orders"))
     result["records"]={}
-    for table in ("banking-transactions","banking-blue","banking-purple"):
+    for table in ("banking-transactions","banking-blue","banking-purple","banking-idempotency"):
         item=client("dynamodb").get_item(TableName=table,Key={"reference":{"S":trace}},ConsistentRead=True).get("Item")
         if item: result["records"][table]=item
+    result["idempotency"]=result["records"].pop("banking-idempotency",None)
     result["record"]=next(iter(result["records"].values()),None)
     return result
 
@@ -93,7 +94,7 @@ def action(data):
                     result=s3.delete_objects(Bucket=bucket,Delete={"Objects":keys})
                     if result.get("Errors"): raise RuntimeError(str(result["Errors"]))
         db=client("dynamodb")
-        for table in ("banking-transactions","banking-blue","banking-purple"):
+        for table in ("banking-transactions","banking-blue","banking-purple","banking-idempotency"):
             for page in db.get_paginator("scan").paginate(TableName=table,ProjectionExpression="#r",ExpressionAttributeNames={"#r":"reference"}):
                 for item in page["Items"]: db.delete_item(TableName=table,Key=item)
         return {"reset":True,"consumer":"paused","note":"Wait 60 seconds before resuming consumption or submitting new orders. Historical logs retained."}
