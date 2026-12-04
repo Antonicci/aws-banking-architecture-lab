@@ -36,3 +36,37 @@ def events():
         except (ValueError,TypeError):
             continue
     return result
+
+def switch(mode):
+    import time
+    if mode not in ("lambda","docker"):
+        raise ValueError("invalid consumer")
+    lam=client("lambda")
+    mappings=lam.list_event_source_mappings(FunctionName="banking-consumer")["EventSourceMappings"]
+    if not mappings:
+        raise RuntimeError("Lambda mapping missing")
+    if mode=="lambda":
+        if status()["dockerRunning"]:
+            docker("stop","-t","15","banking-worker")
+        config=lam.get_function_configuration(FunctionName="banking-consumer")
+        if config["Timeout"]<280:
+            lam.update_function_configuration(FunctionName="banking-consumer",Timeout=280)
+            lam.get_waiter("function_updated_v2").wait(FunctionName="banking-consumer")
+        sqs=client("sqs")
+        sqs.set_queue_attributes(QueueUrl=sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"],Attributes={"VisibilityTimeout":"1680"})
+    for m in mappings:
+        args={"UUID":m["UUID"],"Enabled":mode=="lambda"}
+        if mode=="lambda":
+            args["BatchSize"]=10
+        lam.update_event_source_mapping(**args)
+    for _ in range(60):
+        states=[lam.get_event_source_mapping(UUID=m["UUID"])["State"] for m in mappings]
+        if all(s==("Enabled" if mode=="lambda" else "Disabled") for s in states):
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Mapping transition timed out")
+    if mode=="docker":
+        if not status()["dockerRunning"]:
+            docker("start","banking-worker")
+    return status()
