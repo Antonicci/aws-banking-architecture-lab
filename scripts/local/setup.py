@@ -9,7 +9,8 @@ from botocore.exceptions import ClientError
 
 SESSION = boto3.Session(aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
 def client(service):
-    return SESSION.client(service, endpoint_url="http://127.0.0.1:4566")
+    from botocore.config import Config
+    return SESSION.client(service, endpoint_url="http://127.0.0.1:4566", config=Config(inject_host_prefix=False))
 
 def main():
     sqs, db, iam, lam = [client(s) for s in ("sqs", "dynamodb", "iam", "lambda")]
