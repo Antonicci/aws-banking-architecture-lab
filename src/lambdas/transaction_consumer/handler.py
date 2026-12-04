@@ -66,6 +66,15 @@ def handle_batch(event, table):
             except Exception:
                 trace = None
             print(json.dumps({"event":"order.failed","traceId":trace,"messageId":record["messageId"],"attempt":record.get("attributes",{}).get("ApproximateReceiveCount"),"error":type(exc).__name__,"errorDetail":"Processing failed; inspect restricted diagnostics"}), flush=True)
+            if os.environ.get("WORKFLOW_ARN") and os.environ.get("AWS_ENDPOINT_URL"):
+                try:
+                    import boto3
+                    sqs = boto3.client("sqs", endpoint_url=os.environ["AWS_ENDPOINT_URL"])
+                    url = sqs.get_queue_url(QueueName="banking-transactions")["QueueUrl"]
+                    sqs.change_message_visibility(QueueUrl=url, ReceiptHandle=record["receiptHandle"], VisibilityTimeout=5)
+                    print(json.dumps({"event":"retry.waiting","traceId":trace,"attempt":record.get("attributes",{}).get("ApproximateReceiveCount")}),flush=True)
+                except Exception:
+                    pass
             failures.append({"itemIdentifier": record["messageId"]})
     return {"batchItemFailures": failures}
 
