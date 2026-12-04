@@ -95,6 +95,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length",str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+            elif urlsplit(self.path).path == "/workflow":
+                config = client("lambda").get_function_configuration(FunctionName="banking-consumer")
+                arn = config.get("Environment",{}).get("Variables",{}).get("WORKFLOW_ARN")
+                self.reply({"enabled":bool(arn),"arn":arn,"type":client("stepfunctions").describe_state_machine(stateMachineArn=arn)["type"] if arn else None})
             elif urlsplit(self.path).path == "/security":
                 self.reply(security_checks())
             elif urlsplit(self.path).path == "/metrics":
