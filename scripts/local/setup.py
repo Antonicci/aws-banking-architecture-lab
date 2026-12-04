@@ -18,6 +18,10 @@ def main():
         "VisibilityTimeout": "60", "RedrivePolicy": json.dumps({"deadLetterTargetArn": arn, "maxReceiveCount": 3})
     })["QueueUrl"]
     source = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
+    sns = client("sns")
+    topic = sns.create_topic(Name="banking-ingestion")["TopicArn"]
+    sqs.set_queue_attributes(QueueUrl=queue, Attributes={"Policy":json.dumps({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"sns.amazonaws.com"},"Action":"sqs:SendMessage","Resource":source,"Condition":{"ArnEquals":{"aws:SourceArn":topic}}}]})})
+    sns.subscribe(TopicArn=topic, Protocol="sqs", Endpoint=source, Attributes={"RawMessageDelivery":"true"})
     if "banking-transactions" not in db.list_tables()["TableNames"]:
         db.create_table(TableName="banking-transactions", KeySchema=[{"AttributeName":"reference","KeyType":"HASH"}],
                         AttributeDefinitions=[{"AttributeName":"reference","AttributeType":"S"}], BillingMode="PAY_PER_REQUEST")
