@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 from scripts.local.setup import client
 
 BUCKET = "banking-orders-raw"
@@ -40,21 +41,21 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
     def do_GET(self):
         try:
-            if self.path == "/":
+            if urlsplit(self.path).path == "/":
                 body = Path("frontend/index.html").read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type","text/html; charset=utf-8")
                 self.send_header("Content-Length",str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            elif self.path == "/metrics":
+            elif urlsplit(self.path).path == "/metrics":
                 self.reply(metrics())
             else:
                 self.reply({"error":"not found"},404)
         except Exception as exc:
             self.reply({"error":str(exc)},500)
     def do_POST(self):
-        if self.path != "/orders":
+        if urlsplit(self.path).path != "/orders":
             return self.reply({"error":"not found"},404)
         try:
             length = int(self.headers.get("Content-Length","0"))
