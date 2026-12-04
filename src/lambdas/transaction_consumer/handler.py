@@ -23,6 +23,13 @@ def process(record, table):
         stage("retry.started")
     if data.get("fileVersion") == 2:
         import boto3
+        if os.environ.get("WORKFLOW_ARN"):
+            stage("workflow.started")
+            result = boto3.client("stepfunctions", endpoint_url=os.environ.get("AWS_ENDPOINT_URL")).start_sync_execution(stateMachineArn=os.environ["WORKFLOW_ARN"], input=json.dumps({"traceId":trace,"simulateFailure":bool(data.get("simulateFailure"))}))
+            if result["status"] != "SUCCEEDED":
+                raise RuntimeError("workflow failed")
+            stage("workflow.completed")
+            return
         from file_flow import process_file
         endpoint = os.environ.get("AWS_ENDPOINT_URL")
         return process_file(data, boto3.client("s3", endpoint_url=endpoint), boto3.resource("dynamodb", endpoint_url=endpoint), stage)
