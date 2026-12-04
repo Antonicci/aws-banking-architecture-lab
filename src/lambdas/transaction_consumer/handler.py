@@ -56,7 +56,7 @@ def handle_batch(event, table):
                 trace = data.get("traceId", data.get("reference"))
             except Exception:
                 trace = None
-            print(json.dumps({"event":"order.failed","traceId":trace,"messageId":record["messageId"],"attempt":record.get("attributes",{}).get("ApproximateReceiveCount"),"error":type(exc).__name__,"errorDetail":str(exc)}), flush=True)
+            print(json.dumps({"event":"order.failed","traceId":trace,"messageId":record["messageId"],"attempt":record.get("attributes",{}).get("ApproximateReceiveCount"),"error":type(exc).__name__,"errorDetail":"Processing failed; inspect restricted diagnostics"}), flush=True)
             failures.append({"itemIdentifier": record["messageId"]})
     return {"batchItemFailures": failures}
 
